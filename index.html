@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>AR Table Keyboard</title>
+  <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
+  <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+    #video { display: none; }
+    #canvas { width: 100vw; height: 100vh; object-fit: cover; }
+    #textbox {
+      position: absolute; top: 15px; left: 5%; width: 90%; height: 60px;
+      background: rgba(0, 0, 0, 0.75); color: #00ffcc; font-size: 24px;
+      border: 2px solid #00ffcc; border-radius: 10px; padding: 10px;
+      box-sizing: border-box; z-index: 10; overflow-x: auto; white-space: nowrap;
+    }
+    #hint {
+      position: absolute; top: 82px; left: 5%; color: #fff; font-size: 13px;
+      background: rgba(0,0,0,0.6); padding: 4px 8px; border-radius: 5px; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="textbox"></div>
+  <div id="hint">Table par key ke upar ungli le jayein aur 1 second rokein (Type karne ke liye)</div>
+  <video id="video" playsinline></video>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const textbox = document.getElementById('textbox');
+
+    const rows = [
+      ['Q','W','E','R','T','Y','U','I','O','P'],
+      ['A','S','D','F','G','H','J','K','L'],
+      ['Z','X','C','V','B','N','M','DEL'],
+      ['SPACE']
+    ];
+
+    let keys = [];
+    let hoveredKey = null;
+    let hoverStartTime = 0;
+    let typedText = "";
+    let lastTypedTime = 0;
+
+    function setupKeys(w, h) {
+      keys = [];
+      const startY = h * 0.55;
+      const keyHeight = (h * 0.38) / rows.length;
+
+      rows.forEach((row, rIndex) => {
+        const keyWidth = (w * 0.94) / row.length;
+        const startX = (w - (keyWidth * row.length)) / 2;
+        row.forEach((label, cIndex) => {
+          keys.push({
+            label: label,
+            x: startX + cIndex * keyWidth + 2,
+            y: startY + rIndex * keyHeight + 2,
+            w: keyWidth - 4,
+            h: keyHeight - 4
+          });
+        });
+      });
+    }
+
+    function onResults(results) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      if (keys.length === 0) setupKeys(canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+      let fingerX = null, fingerY = null;
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const indexTip = results.multiHandLandmarks[0][8]; // Index finger tip
+        fingerX = indexTip.x * canvas.width;
+        fingerY = indexTip.y * canvas.height;
+      }
+
+      let currentHover = null;
+
+      keys.forEach(k => {
+        let isHovered = false;
+        if (fingerX !== null && fingerX > k.x && fingerX < k.x + k.w && fingerY > k.y && fingerY < k.y + k.h) {
+          isHovered = true;
+          currentHover = k.label;
+        }
+
+        ctx.fillStyle = isHovered ? 'rgba(0, 255, 204, 0.55)' : 'rgba(0, 0, 0, 0.45)';
+        ctx.strokeStyle = '#00ffcc';
+        ctx.lineWidth = 2;
+        ctx.fillRect(k.x, k.y, k.w, k.h);
+        ctx.strokeRect(k.x, k.y, k.w, k.h);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(k.label, k.x + k.w / 2, k.y + k.h / 2);
+      });
+
+      if (fingerX !== null) {
+        ctx.beginPath();
+        ctx.arc(fingerX, fingerY, 10, 0, 2 * Math.PI);
+        ctx.fillStyle = '#ff0055';
+        ctx.fill();
+      }
+
+      // Type logic: hold finger on key for 0.8 seconds
+      const now = Date.now();
+      if (currentHover && currentHover === hoveredKey) {
+        if (now - hoverStartTime > 800 && now - lastTypedTime > 1000) {
+          if (currentHover === 'DEL') typedText = typedText.slice(0, -1);
+          else if (currentHover === 'SPACE') typedText += ' ';
+          else typedText += currentHover;
+          
+          textbox.innerText = typedText;
+          lastTypedTime = now;
+        }
+      } else {
+        hoveredKey = currentHover;
+        hoverStartTime = now;
+      }
+      ctx.restore();
+    }
+
+    const hands = new Hands({locateFile: (file) => `https://jsdelivr.net{file}`});
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+    hands.onResults(onResults);
+
+    const camera = new Camera(video, {
+      onFrame: async () => { await hands.send({image: video}); },
+      facingMode: 'environment' // Back camera
+    });
+    camera.start();
+  </script>
+</body>
+</html>
